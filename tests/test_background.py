@@ -50,6 +50,15 @@ def call_request(dbus_con, options):
     )
 
 
+def call_request_and_expect_invalid_argument(dbus_con, options):
+    with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+        call_request(dbus_con, options)
+
+    assert (
+        excinfo.value.get_dbus_name() == "org.freedesktop.portal.Error.InvalidArgument"
+    )
+
+
 class TestBackground:
     def test_version(self, portals, dbus_con):
         xdp.check_version(dbus_con, "Background", 2)
@@ -151,27 +160,31 @@ class TestBackground:
 
         assert not desktop_file.exists()
 
-    def test_long_reason(self, portals, dbus_con):
-        reason = (
+    @pytest.mark.parametrize(
+        "reason",
+        [
+            dbus.Array([], signature="s"),
+            dbus.Boolean(True),
+            dbus.Byte(0),
+            dbus.ByteArray(b""),
+            dbus.Dictionary({}, signature="ss"),
+            dbus.Double(1.23),
+            dbus.Int32(123456),
+            # Arbitrary long invalid value carried over from the original test
             "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
-        )
-        autostart = True
-        commandline = ["/bin/true", "test"]
-        dbus_activatable = True
-
-        with pytest.raises(dbus.exceptions.DBusException) as excinfo:
-            call_request(
-                dbus_con,
-                {
-                    "reason": reason,
-                    "autostart": autostart,
-                    "commandline": commandline,
-                    "dbus-activatable": dbus_activatable,
-                },
-            )
-        assert (
-            excinfo.value.get_dbus_name()
-            == "org.freedesktop.portal.Error.InvalidArgument"
+            + "012345678901234567890123456789012345678901234567890123456789012345678901234567890123"
+            + "456789012345678901234567890123456789012345678901234567890123456789012345678901234567"
+            + "890123456789",
+            dbus.Struct([0], signature="i"),
+        ],
+    )
+    def test_request_invalid_reasons(self, portals, dbus_con, reason):
+        call_request_and_expect_invalid_argument(
+            dbus_con,
+            {
+                "reason": reason,
+                "autostart": True,
+                "commandline": ["/bin/true"],
+                "dbus-activatable": True,
+            },
         )
