@@ -11,6 +11,7 @@ import pytest
 from gi.repository import GLib
 
 import tests.xdp_utils as xdp
+REASON_STRING_MAX_LENGTH = 256  # Implementation detail, not part of spec
 
 
 @pytest.fixture
@@ -262,4 +263,18 @@ class TestBackground:
                 "commandline": ["/bin/true"],
                 "dbus-activatable": dbus_activatable,
             },
+        )
+
+    def test_reason_length_boundary(self, portals, dbus_con):
+        """
+        The length boundary is not specified in the spec, but we use this test
+        to safeguard current behavior.
+        """
+        response = call_request(dbus_con, {"reason": "a" * REASON_STRING_MAX_LENGTH})
+
+        assert response
+        assert response.response == 0
+
+        call_request_and_expect_invalid_argument(
+            dbus_con, {"reason": "a" * (REASON_STRING_MAX_LENGTH + 1)}
         )
