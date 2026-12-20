@@ -105,9 +105,12 @@ class TestBackground:
         else:
             assert exec == "/bin/true test"
 
-    def test_autostart_disable(self, portals, dbus_con, xdp_app_info):
-        app_id = xdp_app_info.app_id
-        desktop_file = get_autostart_path(app_id)
+    @pytest.mark.parametrize("autostart_disable_option", [False, None])
+    def test_autostart_disable(
+        self, portals, dbus_con, xdp_app_info, autostart_disable_option
+    ):
+        desktop_file = get_autostart_path(xdp_app_info.app_id)
+        assert not desktop_file.exists()
 
         reason = "Testing portals"
 
@@ -118,6 +121,7 @@ class TestBackground:
                 "autostart": True,
             },
         )
+
         assert response
 
         # Unsupported on snap and linyaps
@@ -131,13 +135,14 @@ class TestBackground:
         assert response.results["autostart"]
 
         assert desktop_file.exists()
+        options = {
+            "reason": reason,
+        }
 
-        response = call_request(
-            dbus_con,
-            {
-                "reason": reason,
-            },
-        )
+        if autostart_disable_option is not None:
+            options["autostart"] = autostart_disable_option
+
+        response = call_request(dbus_con, options)
 
         assert response
         assert response.response == 0
