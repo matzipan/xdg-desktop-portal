@@ -16,7 +16,10 @@ REASON_STRING_MAX_LENGTH = 256  # Implementation detail, not part of spec
 
 @pytest.fixture
 def required_templates():
-    return {"background": {}}
+    return {
+        "background": {},
+        "access": {},
+    }
 
 
 def get_autostart_path(app_id):
@@ -60,7 +63,29 @@ def call_request_and_expect_invalid_argument(dbus_con, options):
     )
 
 
+def set_permission(dbus_con, app_id, permission):
+    perm_store_intf = xdp.get_permission_store_iface(dbus_con)
+    perm_store_intf.SetPermission(
+        "background",
+        True,
+        "background",
+        app_id,
+        [permission],
+    )
+
+
+def expect_access_dialog_invoked_for_app_id(dbus_con, app_id):
+    """Check the dialog was called with the right args"""
+    mock_intf = xdp.get_mock_iface(dbus_con)
+    method_calls = mock_intf.GetMethodCalls("AccessDialog")
+    assert len(method_calls) == 1
+    _, args = method_calls[-1]
+    assert args[1] == app_id
+
+
 class TestBackground:
+
+
     def test_version(self, portals, dbus_con):
         xdp.check_version(dbus_con, "Background", 2)
 
@@ -278,3 +303,64 @@ class TestBackground:
         call_request_and_expect_invalid_argument(
             dbus_con, {"reason": "a" * (REASON_STRING_MAX_LENGTH + 1)}
         )
+
+    @pytest.mark.parametrize(
+        "template_params",
+        (
+            pytest.param(
+                {"access": {"expect-close": True}},
+            ),
+        ),
+    )
+    def test_request_close(self, portals, xdp_app_info, dbus_con):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        app_id = xdp_app_info.app_id
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+        request = xdp.Request(dbus_con, background_intf)
+
+        # We can create conditions for cancellation by triggering a permission
+        # request
+        set_permission(dbus_con, app_id, "ask")
+
+        # Technically racy, and valgrind is really slow
+        request.schedule_close(3000 if xdp.is_valgrind() else 1000)
+
+        options = {
+            "reason": "reason",
+        }
+        response = request.call(
+            "RequestBackground",
+            parent_window="",
+            options=options,
+        )
+
+        # It's a client-side close so no response should be returned
+        assert response is None
+
+        # Only true if the impl.Request was closed too
+        assert request.closed
+
+        expect_access_dialog_invoked_for_app_id(dbus_con, app_id)
+
+    @pytest.mark.parametrize("template_params", ({"access": {"response": 1}},))
+    def test_request_cancelled(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        app_id = xdp_app_info.app_id
+
+        # We can create conditions for cancellation by triggering a permission
+        # request
+        set_permission(dbus_con, app_id, "ask")
+
+        response = call_request(dbus_con, {"reason": "reason"})
+
+        assert response
+        assert response.response == 1
+        assert not response.results["background"]
+        assert not response.results["autostart"]
+
+        expect_access_dialog_invoked_for_app_id(dbus_con, app_id)
+        
