@@ -505,3 +505,37 @@ class TestBackground:
                 "Status message is longer than 96 characters"
                 in excinfo.value.get_dbus_message()
             )
+
+    def test_set_state_on_host_and_snap_applications(
+        self, portals, dbus_con, xdp_app_info
+    ):
+        if not isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
+            pytest.skip("Only snap and host applications are compatible with this test")
+
+        background_intf = xdp.get_portal_iface(dbus_con, "Background")
+
+        with pytest.raises(dbus.exceptions.DBusException) as excinfo:
+            background_intf.SetStatus({"message": "Number crunching"})
+
+        if isinstance(xdp_app_info, xdp.AppInfoSnap):
+            assert (
+                excinfo.value.get_dbus_name() == "org.freedesktop.portal.Error.Failed"
+            )
+            assert (
+                "No sandboxed instance of the application found"
+                in excinfo.value.get_dbus_message()
+            )
+
+            return
+
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            assert (
+                excinfo.value.get_dbus_name()
+                == "org.freedesktop.portal.Error.NotAllowed"
+            )
+            assert (
+                "Only sandboxed applications can set background status"
+                in excinfo.value.get_dbus_message()
+            )
+
+            return
