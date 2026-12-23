@@ -378,9 +378,6 @@ class TestBackground:
         # request
         set_permission(dbus_con, app_id, "ask")
 
-        # Technically racy, and valgrind is really slow
-        request.schedule_close(3000 if xdp.is_valgrind() else 1000)
-
         options = {
             "reason": "reason",
         }
@@ -388,6 +385,7 @@ class TestBackground:
             "RequestBackground",
             parent_window="",
             options=options,
+            reply_handler=lambda handle: request.schedule_close(1000),
         )
 
         # It's a client-side close so no response should be returned
