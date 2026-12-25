@@ -116,6 +116,11 @@ def set_permission(dbus_con, app_id, permission):
     )
 
 
+def get_permission(dbus_con, app_id):
+    perm_store_intf = xdp.get_permission_store_iface(dbus_con)
+    return perm_store_intf.GetPermission("background", "background", app_id)
+
+
 def expect_access_dialog_invoked_for_app_id(dbus_con, app_id):
     """Check the dialog was called with the right args"""
     mock_intf = xdp.get_mock_iface(dbus_con)
@@ -394,7 +399,7 @@ class TestBackground:
         expect_access_dialog_invoked_for_app_id(dbus_con, app_id)
 
     @pytest.mark.parametrize("template_params", ({"access": {"response": 1}},))
-    def test_request_cancelled(self, portals, dbus_con, xdp_app_info):
+    def test_request_permission_ask_rejected(self, portals, dbus_con, xdp_app_info):
         if isinstance(xdp_app_info, xdp.AppInfoHost):
             pytest.skip("host apps bypass the permission store")
 
@@ -412,6 +417,95 @@ class TestBackground:
         assert not response.results["autostart"]
 
         expect_access_dialog_invoked_for_app_id(dbus_con, app_id)
+
+    @pytest.mark.parametrize("template_params", ({"access": {"response": 0}},))
+    def test_request_permission_ask_granted(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        app_id = xdp_app_info.app_id
+
+        set_permission(dbus_con, app_id, "ask")
+
+        response = call_request(dbus_con, {"reason": "reason"})
+
+        assert response
+        assert response.response == 0
+        assert response.results["background"]
+        assert not response.results["autostart"]
+
+        # Check the impl portal was called with the right args
+        mock_intf = xdp.get_mock_iface(dbus_con)
+        method_calls = mock_intf.GetMethodCalls("AccessDialog")
+        assert len(method_calls) == 1
+        _, args = method_calls[-1]
+        assert args[1] == app_id
+
+    @pytest.mark.parametrize("template_params", ({"access": {"response": 2}},))
+    def test_request_permission_ask_other(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        app_id = xdp_app_info.app_id
+
+        set_permission(dbus_con, app_id, "ask")
+
+        response = call_request(dbus_con, {"reason": "reason"})
+
+        assert response
+        assert response.response == 1
+        assert not response.results["background"]
+        assert not response.results["autostart"]
+
+        # Check the impl portal was called with the right args
+        mock_intf = xdp.get_mock_iface(dbus_con)
+        method_calls = mock_intf.GetMethodCalls("AccessDialog")
+        assert len(method_calls) == 1
+        _, args = method_calls[-1]
+        assert args[1] == app_id
+
+    def test_request_permission_unset(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        app_id = xdp_app_info.app_id
+
+        set_permission(dbus_con, app_id, "unset")
+
+        response = call_request(dbus_con, {"reason": "reason"})
+
+        assert response
+        assert response.response == 0
+        assert response.results["background"]
+        assert not response.results["autostart"]
+
+        assert get_permission(dbus_con, app_id) == ["yes"]
+
+    def test_request_permission_yes(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        set_permission(dbus_con, xdp_app_info.app_id, "yes")
+
+        response = call_request(dbus_con, {"reason": "reason"})
+
+        assert response
+        assert response.response == 0
+        assert response.results["background"]
+        assert not response.results["autostart"]
+
+    def test_request_permission_no(self, portals, dbus_con, xdp_app_info):
+        if isinstance(xdp_app_info, xdp.AppInfoHost):
+            pytest.skip("host apps bypass the permission store")
+
+        set_permission(dbus_con, xdp_app_info.app_id, "no")
+
+        response = call_request(dbus_con, {"reason": "reason"})
+
+        assert response
+        assert response.response == 1
+        assert not response.results["background"]
+        assert not response.results["autostart"]
 
     def test_set_state(self, portals, dbus_con, xdp_app_info):
         if isinstance(xdp_app_info, (xdp.AppInfoHost, xdp.AppInfoSnap)):
